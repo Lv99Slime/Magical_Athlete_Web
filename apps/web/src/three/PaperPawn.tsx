@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Outlines, useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -171,10 +171,15 @@ export function PaperPawn({
     gone: false,
   });
   const invalidate = useThree((state) => state.invalidate);
+  useLayoutEffect(() => {
+    if (!motion.current.ready && root.current) {
+      root.current.position.set(x, TILE_HEIGHT, z);
+    }
+  }, [x, z]);
   // Ask for a frame when the pose changes; needed when frames are drawn on demand.
   useEffect(() => {
     invalidate();
-  }, [x, z, tripped, gone, still, invalidate]);
+  }, [x, z, active, tripped, gone, still, invalidate]);
   const pole = POLE_HEIGHT + tier * TIER_HEIGHT;
   const flagCentre =
     BASE_HEIGHT + BODY_HEIGHT + pole + FLAG_SIZE / 2 + FLAG_BORDER;
@@ -328,12 +333,14 @@ export function PaperPawn({
   });
   return (
     <group ref={root} scale={PAWN_SCALE}>
-      {active && !tripped && (
-        <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[BASE_RADIUS + 0.05, BASE_RADIUS + 0.13, 40]} />
-          <meshBasicMaterial color={PAPER.ink} toneMapped={false} />
-        </mesh>
-      )}
+      <mesh
+        visible={active && !tripped}
+        position={[0, 0.006, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      >
+        <ringGeometry args={[BASE_RADIUS + 0.05, BASE_RADIUS + 0.13, 40]} />
+        <meshBasicMaterial color={PAPER.ink} toneMapped={false} />
+      </mesh>
       <group ref={figure}>
         <group ref={body}>
           <PawnBody colour={colour} />

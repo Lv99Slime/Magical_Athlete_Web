@@ -1,12 +1,14 @@
 import {
   Suspense,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type RefObject,
 } from "react";
-import { Canvas } from "@react-three/fiber";
+import { Canvas, useThree } from "@react-three/fiber";
+import type * as THREE from "three";
 import { SCHEDULE, TRACKS } from "@magical/engine";
 import type { PlayerView } from "@magical/engine";
 import type { DiceDisplay } from "../dicePresentation";
@@ -85,6 +87,28 @@ function useInView<Target extends Element>(): [
   return [target, inView];
 }
 
+/**
+ * Pre-compiles every Three.js shader (including hidden die, spotlight and
+ * confetti meshes) on mount so the first roll or power never stalls a frame.
+ */
+function PrecompileShaders() {
+  const gl = useThree((state) => state.gl);
+  const scene = useThree((state) => state.scene);
+  const camera = useThree((state) => state.camera);
+  useLayoutEffect(() => {
+    const hidden: THREE.Object3D[] = [];
+    scene.traverse((object) => {
+      if (!object.visible) {
+        object.visible = true;
+        hidden.push(object);
+      }
+    });
+    gl.compile(scene, camera);
+    for (const object of hidden) object.visible = false;
+  }, [gl, scene, camera]);
+  return null;
+}
+
 function BoardScene({
   view,
   die,
@@ -109,16 +133,15 @@ function BoardScene({
     <>
       <PaperStage track={track} opening={opening} quality={quality}>
         <PaperPawns pawns={pawns} cue={playback} still={still} />
-        {die && (
-          <PaperDie
-            value={die.face}
-            position={DIE_REST}
-            spin={(die.rollId % 7) * 0.45}
-            rolling={die.rolling}
-            rollId={die.rollId}
-            still={still}
-          />
-        )}
+        <PaperDie
+          visible={die !== undefined}
+          value={die?.face}
+          position={DIE_REST}
+          spin={((die?.rollId ?? 0) % 7) * 0.45}
+          rolling={die?.rolling ?? false}
+          rollId={die?.rollId ?? 0}
+          still={still}
+        />
       </PaperStage>
       <CameraRig
         size={size}
@@ -126,6 +149,7 @@ function BoardScene({
         tracking={playback !== undefined}
         still={still}
       />
+      <PrecompileShaders />
     </>
   );
 }
@@ -207,6 +231,7 @@ export default function PaperBoard3D({
           flat
           shadows
           dpr={PIXEL_RATIO[quality]}
+          resize={{ scroll: false, offsetSize: true }}
           // Nothing is drawn while the board is scrolled out of sight.
           frameloop={calm ? "demand" : inView ? "always" : "never"}
           camera={{ fov: FIELD_OF_VIEW, near: 0.5, far: 120 }}

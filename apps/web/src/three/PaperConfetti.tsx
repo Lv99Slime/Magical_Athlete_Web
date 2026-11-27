@@ -20,47 +20,62 @@ const COLOURS = [
   PAPER.white,
 ].slice(0, CONFETTI_COLOURS);
 
-/**
- * One burst of paper scraps over a spot on the page. Mount it with a new key
- * for each burst; it plays once and then hides itself.
- */
-export function PaperConfetti({
-  x,
-  z,
-  seed,
-}: {
+export interface ConfettiTrigger {
+  id: number;
   x: number;
   z: number;
-  seed: number;
-}) {
+}
+
+/**
+ * One burst of paper scraps over a spot on the page. Kept mounted permanently
+ * with pre-initialised matrices so crossing the finish line never flashes
+ * unscaled planes on Frame 0.
+ */
+export function PaperConfetti({ effect }: { effect?: ConfettiTrigger }) {
+  const group = useRef<THREE.Group>(null);
   const mesh = useRef<THREE.InstancedMesh>(null);
   const started = useRef<number | undefined>(undefined);
-  const pieces = useMemo(
-    () =>
-      Array.from({ length: PIECES }, (_, index) => confettiPiece(index, seed)),
-    [seed],
-  );
+  const pieces = useRef<ReturnType<typeof confettiPiece>[]>([]);
   const scrap = useMemo(() => new THREE.Object3D(), []);
   useLayoutEffect(() => {
     const instances = mesh.current;
-    if (!instances) return;
-    const colour = new THREE.Color();
-    pieces.forEach((piece, index) =>
-      instances.setColorAt(index, colour.set(COLOURS[piece.colour])),
+    const holder = group.current;
+    if (!instances || !holder) return;
+    if (!effect) {
+      instances.visible = false;
+      started.current = undefined;
+      return;
+    }
+    holder.position.set(effect.x, TILE_HEIGHT, effect.z);
+    const nextPieces = Array.from({ length: PIECES }, (_, index) =>
+      confettiPiece(index, effect.id),
     );
+    pieces.current = nextPieces;
+    const colour = new THREE.Color();
+    nextPieces.forEach((piece, index) => {
+      instances.setColorAt(index, colour.set(COLOURS[piece.colour]));
+      const pose = confettiPose(piece, 0);
+      scrap.position.set(pose.x, pose.y, pose.z);
+      scrap.rotation.set(pose.rotationX, 0, pose.rotationZ);
+      scrap.scale.setScalar(piece.size * pose.scale);
+      scrap.updateMatrix();
+      instances.setMatrixAt(index, scrap.matrix);
+    });
     if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
-  }, [pieces]);
+    instances.instanceMatrix.needsUpdate = true;
+    started.current = performance.now();
+    instances.visible = true;
+  }, [effect?.id, effect?.x, effect?.z, scrap]);
   useFrame(() => {
     const instances = mesh.current;
-    if (!instances || !instances.visible) return;
-    const now = performance.now();
-    started.current ??= now;
-    const elapsed = now - started.current;
+    if (!instances || !instances.visible || started.current === undefined)
+      return;
+    const elapsed = performance.now() - started.current;
     if (elapsed >= CONFETTI_MS) {
       instances.visible = false;
       return;
     }
-    pieces.forEach((piece, index) => {
+    pieces.current.forEach((piece, index) => {
       const pose = confettiPose(piece, elapsed);
       scrap.position.set(pose.x, pose.y, pose.z);
       scrap.rotation.set(pose.rotationX, 0, pose.rotationZ);
@@ -71,9 +86,10 @@ export function PaperConfetti({
     instances.instanceMatrix.needsUpdate = true;
   });
   return (
-    <group position={[x, TILE_HEIGHT, z]} scale={BURST_SCALE}>
+    <group ref={group} position={[0, TILE_HEIGHT, 0]} scale={BURST_SCALE}>
       <instancedMesh
         ref={mesh}
+        visible={false}
         args={[undefined, undefined, PIECES]}
         frustumCulled={false}
       >

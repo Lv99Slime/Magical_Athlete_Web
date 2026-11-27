@@ -80,12 +80,14 @@ export function Cutout({
   colour,
   position,
   lean = 0,
+  castShadow = true,
   children,
 }: {
   shape: THREE.Shape;
   colour: string;
   position: [number, number, number];
   lean?: number;
+  castShadow?: boolean;
   children?: ReactNode;
 }) {
   const settings = useMemo(
@@ -96,7 +98,7 @@ export function Cutout({
   useEffect(() => () => ink.dispose(), [ink]);
   return (
     <group position={position} rotation={[-lean, 0, 0]}>
-      <mesh castShadow receiveShadow>
+      <mesh castShadow={castShadow} receiveShadow>
         <extrudeGeometry args={[shape, settings]} />
         {/* Only the far side is drawn into the shadow map, so the lit face never shadows itself. */}
         <meshStandardMaterial

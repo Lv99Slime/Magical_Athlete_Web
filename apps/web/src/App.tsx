@@ -465,7 +465,7 @@ export function App() {
               act={screen === "local" ? localAction : sendOnline}
             />
           )}
-          {curtainShowing ? (
+          {curtainShowing && (
             <section className="handoff">
               <div className="sealed-card">
                 <span>{t("Private choice", "秘密選擇")}</span>
@@ -486,20 +486,31 @@ export function App() {
                 </button>
               </div>
             </section>
-          ) : (
-            <GameScreen
-              key={`${view.phase}-${screen === "local" ? actor : room?.playerId}-${view.raceNumber}`}
-              view={view}
-              playerId={screen === "local" ? actor : room!.playerId}
-              busy={busy || presentation.playing}
-              playback={presentation.frame}
-              dice={presentation.dice}
-              board3d={board3d && webgl}
-              boardSlow={boardSlow}
-              onBoard3dTooSlow={board3dTooSlow}
-              fast={fast}
-              act={screen === "local" ? localAction : sendOnline}
-            />
+          )}
+          {(!curtainShowing || view.phase === "race") && (
+            <div
+              className={curtainShowing ? "race-curtained" : undefined}
+              aria-hidden={curtainShowing || undefined}
+            >
+              <GameScreen
+                key={
+                  view.phase === "selection"
+                    ? `selection-${screen === "local" ? actor : room?.playerId}-${view.raceNumber}`
+                    : `${view.phase}-${view.raceNumber}`
+                }
+                view={view}
+                playerId={screen === "local" ? actor : room!.playerId}
+                canAct={!curtainShowing}
+                busy={busy || presentation.playing}
+                playback={presentation.frame}
+                dice={presentation.dice}
+                board3d={board3d && webgl}
+                boardSlow={boardSlow}
+                onBoard3dTooSlow={board3dTooSlow}
+                fast={fast}
+                act={screen === "local" ? localAction : sendOnline}
+              />
+            </div>
           )}
         </>
       ) : (
@@ -900,6 +911,7 @@ function Lobby({
 export function GameScreen({
   view,
   playerId,
+  canAct = true,
   busy,
   act,
   playback,
@@ -911,6 +923,7 @@ export function GameScreen({
 }: {
   view: PlayerView;
   playerId: string;
+  canAct?: boolean;
   busy: boolean;
   act: (action: PlayerAction) => void;
   playback?: PlaybackFrame;
@@ -933,9 +946,9 @@ export function GameScreen({
           ? [...old, id]
           : old,
     );
-  const decision = (
+  const decision = canAct ? (
     <DecisionPanel view={view} playerId={playerId} busy={busy} act={act} />
-  );
+  ) : null;
   if (view.phase === "draft") {
     const drafter = view.players.find(
       (p) => p.id === view.draft.order[view.draft.cursor],

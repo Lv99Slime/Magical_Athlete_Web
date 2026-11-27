@@ -80,6 +80,12 @@ test("a turn can be played with the 3D board showing", async ({ page }) => {
   test.skip(!(await show3dBoard(page)), "WebGL is unavailable in this browser");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
+  // Tag the live WebGL canvas so we prove rolling and changing turns never
+  // unmount or recreate the Three.js context.
+  await page.evaluate(() => {
+    const canvas = document.querySelector('[data-board="3d"] canvas');
+    if (canvas) (canvas as HTMLCanvasElement & { __same?: boolean }).__same = true;
+  });
   const rolled = page.locator('.dice-reveal[data-phase="result"]');
   for (let step = 0; step < 12 && !(await rolled.count()); step++) {
     const reveal = page.getByRole("button", { name: /— reveal/ });
@@ -105,5 +111,149 @@ test("a turn can be played with the 3D board showing", async ({ page }) => {
   await expect(page.locator('[data-board="3d"] canvas')).toBeVisible({
     timeout: 30000,
   });
+  const keptSameCanvas = await page.evaluate(() => {
+    const canvas = document.querySelector('[data-board="3d"] canvas') as
+      | (HTMLCanvasElement & { __same?: boolean })
+      | null;
+    return Boolean(canvas?.__same);
+  });
+  expect(keptSameCanvas).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test("animated 3D dice rolls keep the same WebGL canvas and board position across turns", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("magical-locale", "en");
+    Object.defineProperty(crypto, "getRandomValues", {
+      value: (array: Uint32Array) => {
+        array.fill(0x80000000);
+        return array;
+      },
+    });
+  });
+  await page.goto("/");
+  // Seed a clean 3-player race with passive racers so Turn 1 rolls, moves and
+  // hands the turn to Player 2 without opening a decision card.
+  await page.evaluate(async (modulePath) => {
+    const { createGame, applyCommand, seededRandom } = await import(modulePath);
+    const rng = seededRandom(71);
+    let state = createGame(
+      { names: ["Alice", "Bob", "Carol"], randomTeams: true },
+      rng,
+    );
+    const ids = ["coach", "gunk", "centaur"];
+    for (let i = 0; i < 3; i++) state.players[i].team = [ids[i]];
+    for (let i = 0; i < 3; i++)
+      state = applyCommand(
+        state,
+        {
+          actorId: state.players[i].id,
+          action: { type: "select", racerIds: [ids[i]] },
+        },
+        rng,
+      );
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open("magical-athlete", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("games");
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction("games", "readwrite");
+        tx.objectStore("games").put(state, "local");
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+      };
+    });
+  }, `/@fs/${process.cwd().replaceAll("\\", "/")}/packages/engine/src/index.ts`);
+
+  await page.clock.install();
+  await page.reload();
+  await page.getByRole("button", { name: /Resume saved game/ }).click();
+  test.setTimeout(120000);
+  const toggle = page.getByRole("checkbox", { name: "3D board" });
+  test.skip(await toggle.isDisabled(), "WebGL is unavailable in this browser");
+  await page.clock.pauseAt(Date.now() + 1000);
+  await toggle.check();
+  const canvas = page.locator('[data-board="3d"] canvas');
+  const fellBack = page.locator("[data-board-fallback]");
+  await expect(async () => {
+    await page.clock.fastForward(200);
+    await expect(canvas.or(fellBack).first()).toBeVisible({ timeout: 200 });
+  }).toPass({ timeout: 30000, intervals: [50] });
+  test.skip((await fellBack.count()) > 0, "WebGL fell back in this browser");
+
+  // Wait for R3F's initial ResizeObserver measurement to size the backbuffer.
+  await expect(async () => {
+    await page.clock.fastForward(100);
+    const sized = await page.evaluate(() => {
+      const el = document.querySelector(
+        '[data-board="3d"] canvas',
+      ) as HTMLCanvasElement | null;
+      return Boolean(el && (el.width !== 300 || el.height !== 150));
+    });
+    expect(sized).toBe(true);
+  }).toPass({ timeout: 10000, intervals: [50] });
+
+  const baseline = await page.evaluate(() => {
+    const el = document.querySelector(
+      '[data-board="3d"] canvas',
+    ) as HTMLCanvasElement & { __tag?: string };
+    el.__tag = "persistent-3d-canvas";
+    const box = document
+      .querySelector(".board-canvas")!
+      .getBoundingClientRect();
+    return { width: el.width, height: el.height, top: Math.round(box.top) };
+  });
+
+  // Roll the die with full animations enabled and step through rolling, reveal,
+  // power spotlight, movement and hand-off to Player 2's turn.
+  await page.getByRole("button", { name: "Roll die", exact: true }).click();
+  await expect(page.locator(".dice-reveal")).toHaveAttribute(
+    "data-phase",
+    "rolling",
+  );
+  const duringRollTop = await page.evaluate(() =>
+    Math.round(
+      document.querySelector(".board-canvas")!.getBoundingClientRect().top,
+    ),
+  );
+  expect(duringRollTop).toBe(baseline.top);
+
+  await page.clock.runFor(650);
+  await page.clock.runFor(550);
+  await expect(page.locator(".power-spotlight")).toBeVisible();
+  const duringPowerTop = await page.evaluate(() =>
+    Math.round(
+      document.querySelector(".board-canvas")!.getBoundingClientRect().top,
+    ),
+  );
+  expect(duringPowerTop).toBe(baseline.top);
+
+  await page.clock.runFor(2500);
+  await expect(page.locator(".playback-feedback")).toHaveCount(0);
+
+  const afterTurn = await page.evaluate(() => {
+    const el = document.querySelector(
+      '[data-board="3d"] canvas',
+    ) as (HTMLCanvasElement & { __tag?: string }) | null;
+    const box = document
+      .querySelector(".board-canvas")!
+      .getBoundingClientRect();
+    return {
+      tag: el?.__tag,
+      width: el?.width,
+      height: el?.height,
+      top: Math.round(box.top),
+    };
+  });
+  expect(afterTurn).toEqual({
+    tag: "persistent-3d-canvas",
+    width: baseline.width,
+    height: baseline.height,
+    top: baseline.top,
+  });
 });

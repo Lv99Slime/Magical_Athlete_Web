@@ -35,6 +35,9 @@ html[lang="zh-Hant"] {
 }
 
 /* ---------- base ---------- */
+html {
+  scrollbar-gutter: stable;
+}
 * {
   box-sizing: border-box;
 }
@@ -722,14 +725,20 @@ html[lang="zh-Hant"] .hero-copy {
     transform: rotate(72deg) translateY(0);
   }
 }
-/* Playback strip under the console */
+/* Playback strip anchored under the console so rolling never shifts the board */
 .playback-feedback {
+  position: absolute;
+  left: -12px;
+  right: -3px;
+  top: calc(100% + 6px);
+  z-index: 7;
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 10px 18px;
-  border-top: 2px solid var(--ink);
+  border: 3px solid var(--ink);
   background: var(--paper);
+  box-shadow: var(--shadow-5);
   min-height: 72px;
 }
 .playback-feedback .racer-art {
@@ -761,26 +770,30 @@ html[lang="zh-Hant"] .hero-copy {
 }
 .power-spotlight {
   background: var(--paper-deep);
-  border-left: 10px solid var(--pink);
+  border-left: 12px solid var(--pink);
 }
 .power-spotlight .racer-art {
   transform: rotate(-6deg);
   box-shadow: 3px 3px 0 var(--blue);
 }
 .dice-playback-controls {
+  position: absolute;
+  right: 12px;
+  top: calc(100% + 6px);
+  z-index: 7;
   display: flex;
   justify-content: flex-end;
-  padding: 0 12px 8px;
+  padding: 0;
 }
 .dice-playback-controls button,
 .playback-feedback > button {
   background: var(--paper-light);
-  border: 1px solid var(--ink);
+  border: 2px solid var(--ink);
   padding: 6px 12px;
   min-height: 36px;
   text-decoration: none;
   font-size: 12px;
-  box-shadow: none;
+  box-shadow: var(--shadow-2);
   flex: 0 0 auto;
 }
 
@@ -1379,6 +1392,12 @@ summary {
 }
 
 /* ---------- pass-and-play handoff ---------- */
+.race-curtained {
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
 .handoff {
   min-height: 420px;
   display: grid;
@@ -1607,6 +1626,9 @@ summary {
   .console-dice {
     grid-column: 1 / -1;
     grid-row: 2;
+    min-height: 58px;
+    display: flex;
+    align-items: center;
   }
   .console-action {
     min-width: 0;
@@ -1693,6 +1715,7 @@ summary {
   .save-status {
     flex-basis: 100%;
     margin: 0;
+    min-height: 14px;
   }
   .scoreboard {
     gap: 8px;
@@ -1765,11 +1788,17 @@ summary {
     font-size: 11px;
   }
   .playback-feedback {
+    left: -10px;
+    right: -2px;
+    border-width: 2px;
     padding: 8px 12px;
     gap: 10px;
     min-height: 0;
     display: grid;
     grid-template-columns: 48px minmax(0, 1fr);
+  }
+  .power-spotlight {
+    border-left-width: 10px;
   }
   .playback-feedback .racer-art {
     width: 48px !important;

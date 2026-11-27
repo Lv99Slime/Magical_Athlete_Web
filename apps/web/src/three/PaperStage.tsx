@@ -109,7 +109,9 @@ export function CameraRig({
     (state) => state.controls,
   ) as unknown as OrbitHandle | null;
   const invalidate = useThree((state) => state.invalidate);
-  const aspect = useThree((state) => state.size.width / state.size.height);
+  const aspect = useThree((state) =>
+    state.size.height > 0 ? state.size.width / state.size.height : 16 / 9,
+  );
   const narrow = aspect < NARROW_ASPECT;
   const follow = narrow && focus !== undefined;
   // On touch screens one finger is left to the browser so the page can still
@@ -148,12 +150,12 @@ export function CameraRig({
   // Only pull the view while it is on its way to a new goal, so a view the
   // player has dragged elsewhere is left alone until the goal next changes.
   const arrived = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     goal.current.set(goalX, home[1], goalZ);
     arrived.current = false;
     invalidate();
   }, [goalX, goalZ, home, invalidate]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const halfFov = (FIELD_OF_VIEW * Math.PI) / 360;
     // The near edge of the book is closer than the target, so pad the distance.
     const visibleWidth = narrow ? 8.2 : size.width + 1.2;

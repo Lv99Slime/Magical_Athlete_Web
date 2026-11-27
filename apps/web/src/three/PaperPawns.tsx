@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { COLORS } from "../components";
 import type { BoardPawn } from "./boardPawns";
 import { PaperConfetti } from "./PaperConfetti";
@@ -44,15 +44,20 @@ export function PaperPawns({ pawns, cue, still = false }: PaperPawnsProps) {
   const [effects, setEffects] = useState<
     Partial<Record<PawnAct["kind"], PageEffect>>
   >({});
-  // Remember the latest effect of each kind so it can finish after its
-  // playback frame ends, even if the other kind starts meanwhile.
-  if (actor && kind && actId !== undefined && effects[kind]?.id !== actId)
-    setEffects({
-      ...effects,
-      [kind]: { id: actId, x: actor.x, z: actor.z },
-    });
-  // Forget them once motion is switched off, so they cannot replay later.
-  if (still && (effects.cheer || effects.flourish)) setEffects({});
+  useLayoutEffect(() => {
+    if (still) {
+      setEffects((current) =>
+        current.cheer || current.flourish ? {} : current,
+      );
+      return;
+    }
+    if (!actor || !kind || actId === undefined) return;
+    setEffects((current) =>
+      current[kind]?.id === actId
+        ? current
+        : { ...current, [kind]: { id: actId, x: actor.x, z: actor.z } },
+    );
+  }, [still, actor, kind, actId]);
   const confetti = still ? undefined : effects.cheer;
   const spotlight = still ? undefined : effects.flourish;
   return (
@@ -77,17 +82,8 @@ export function PaperPawns({ pawns, cue, still = false }: PaperPawnsProps) {
           }
         />
       ))}
-      {confetti && (
-        <PaperConfetti
-          key={confetti.id}
-          x={confetti.x}
-          z={confetti.z}
-          seed={confetti.id}
-        />
-      )}
-      {spotlight && (
-        <PaperSpotlight key={spotlight.id} x={spotlight.x} z={spotlight.z} />
-      )}
+      <PaperConfetti effect={confetti} />
+      <PaperSpotlight effect={spotlight} />
     </>
   );
 }

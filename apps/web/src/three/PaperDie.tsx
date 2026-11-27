@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Outlines, RoundedBox } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -78,6 +78,8 @@ export function dieRotationFor(value: number, spin = 0): THREE.Quaternion {
 }
 
 export interface PaperDieProps {
+  /** Hidden before the first roll of a race while keeping its shaders ready. */
+  visible?: boolean;
   /** The face the engine rolled; not known while the die is still in the air. */
   value?: number;
   /** Where the die comes to rest. */
@@ -106,6 +108,7 @@ const mix = (from: number, to: number, amount: number) =>
  * the engine's result on top; it never picks a face itself.
  */
 export function PaperDie({
+  visible = true,
   value,
   position,
   spin = 0,
@@ -132,6 +135,25 @@ export function PaperDie({
       }),
     [],
   );
+  const pipGeometry = useMemo(
+    () => new THREE.CircleGeometry(PIP_RADIUS, 20),
+    [],
+  );
+  const pipMaterial = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: PAPER.ink,
+        toneMapped: false,
+      }),
+    [],
+  );
+  useEffect(
+    () => () => {
+      pipGeometry.dispose();
+      pipMaterial.dispose();
+    },
+    [pipGeometry, pipMaterial],
+  );
   const rest = useMemo(() => dieRotationFor(value ?? 1, spin), [value, spin]);
   const die = useRef<THREE.Group>(null);
   const motion = useRef<DieState>({ mode: "rest", start: 0 });
@@ -143,14 +165,54 @@ export function PaperDie({
     [],
   );
   const invalidate = useThree((state) => state.invalidate);
-  // Ask for a frame when the die changes; needed when frames are drawn on demand.
-  useEffect(() => {
-    invalidate();
-  }, [value, spin, rolling, still, invalidate]);
   const [restX, restY, restZ] = position;
-  useFrame(() => {
+  // Synchronise pose before paint so the first visible frame of a roll never
+  // flashes at the scene origin or an outdated resting spot.
+  useLayoutEffect(() => {
     const group = die.current;
     if (!group) return;
+    const now = performance.now();
+    const state = motion.current;
+    if (!visible || still) {
+      state.mode = "rest";
+      group.position.set(restX, restY, restZ);
+      group.quaternion.copy(rest);
+    } else if (rolling) {
+      if (state.mode !== "tumble" || state.rollId !== rollId) {
+        state.mode = "tumble";
+        state.rollId = rollId;
+        state.start = now;
+      }
+      const pose = tumblePose(now - state.start, rollId);
+      group.position.set(restX + pose.x, restY + pose.y, restZ + pose.z);
+      group.rotation.set(pose.rotationX, pose.rotationY, pose.rotationZ);
+    } else if (state.mode === "tumble") {
+      state.mode = "settle";
+      state.start = now;
+      thrown.quaternion.copy(group.quaternion);
+      thrown.position.copy(group.position);
+    } else if (state.mode === "rest") {
+      group.position.set(restX, restY, restZ);
+      group.quaternion.copy(rest);
+    }
+    invalidate();
+  }, [
+    visible,
+    value,
+    spin,
+    rolling,
+    rollId,
+    still,
+    rest,
+    restX,
+    restY,
+    restZ,
+    thrown,
+    invalidate,
+  ]);
+  useFrame(() => {
+    const group = die.current;
+    if (!group || !visible) return;
     const now = performance.now();
     const state = motion.current;
     if (still) {
@@ -189,7 +251,7 @@ export function PaperDie({
     group.quaternion.copy(rest);
   });
   return (
-    <group ref={die}>
+    <group ref={die} visible={visible} position={position}>
       <RoundedBox
         args={[SIZE, SIZE, SIZE]}
         radius={0.085}
@@ -200,10 +262,13 @@ export function PaperDie({
         <Outlines screenspace thickness={0.024} color={PAPER.ink} />
       </RoundedBox>
       {pips.map((pip) => (
-        <mesh key={pip.key} position={pip.position} quaternion={pip.quaternion}>
-          <circleGeometry args={[PIP_RADIUS, 20]} />
-          <meshBasicMaterial color={PAPER.ink} toneMapped={false} />
-        </mesh>
+        <mesh
+          key={pip.key}
+          geometry={pipGeometry}
+          material={pipMaterial}
+          position={pip.position}
+          quaternion={pip.quaternion}
+        />
       ))}
     </group>
   );
